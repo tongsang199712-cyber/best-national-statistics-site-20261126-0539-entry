@@ -11,6 +11,7 @@ import * as views from './views.js';
 
 const app = document.getElementById('app');
 const commas = (n) => n.toLocaleString('en-US');
+const TOTAL_POP = STATES.reduce((a, s) => a + s.population, 0);
 
 const TITLES = {
   '': 'The United States, in numbers',
@@ -92,6 +93,7 @@ function wireStatesTable() {
         <td><a href="#/state/${s.code}">${s.name}</a></td>
         <td>${s.capital}</td>
         <td class="num">${commas(s.population)}</td>
+        <td class="num">${((s.population / TOTAL_POP) * 100).toFixed(2)}%</td>
         <td class="num">$${commas(s.income)}</td>
       </tr>`).join('');
     count.textContent = q

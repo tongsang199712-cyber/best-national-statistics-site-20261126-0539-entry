@@ -9,6 +9,8 @@ import { barChart, lineChart, shareBars } from './charts.js';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const commas = (n) => n.toLocaleString('en-US');
 const millions = (n) => `${(n / 1e6).toFixed(1)}M`;
+// Axis ticks land on fractions (2.5, 7.5): show the decimal instead of rounding it away.
+const tickNum = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 
 function kpiCards() {
   return `<div class="kpis">${HEADLINE.map((h) => `
@@ -71,8 +73,8 @@ export function population() {
   <section>
     <h2>Every census since 1790</h2>
     ${barChart(POPULATION_CENSUS, { yFormat: millions, label: 'Population at each census, 1790 to 2024' })}
-    <table class="data-table"><thead><tr><th>Year</th><th class="num">Resident population</th><th class="num">Growth since previous</th></tr></thead>
-    <tbody>${rows}</tbody></table>
+    <div class="table-scroll"><table class="data-table"><thead><tr><th>Year</th><th class="num">Resident population</th><th class="num">Growth since previous</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>
     <p class="fig-note">Figure: U.S. Census Bureau, decennial censuses 1790–2020; 2024 is the Bureau's annual estimate.
     Growth for 2024 is measured from the 2020 census.</p>
   </section>
@@ -119,13 +121,13 @@ export function economy(tab = 'gdp') {
     chart = `<h2>Unemployment rate, 2000–2024</h2>
     <p>The share of the labour force without a job but looking for one, annual average. The rate peaked at
     9.6% in 2010 after the Great Recession and at 8.1% in 2020, the pandemic year.</p>
-    ${lineChart(UNEMPLOYMENT_SERIES, { yFormat: (v) => `${v.toFixed(0)}%`, label: 'Unemployment rate in percent' })}
+    ${lineChart(UNEMPLOYMENT_SERIES, { yFormat: (v) => `${tickNum(v)}%`, label: 'Unemployment rate in percent' })}
     <p class="fig-note">Figure: Bureau of Labor Statistics, Current Population Survey, annual averages.</p>`;
   } else {
     chart = `<h2>Inflation, 2000–2024</h2>
     <p>The annual change in consumer prices. Prices fell in 2009 — the only deflation year in the series —
     and rose 8.0% in 2022, the fastest in four decades, before easing back under 3%.</p>
-    ${lineChart(INFLATION_SERIES, { yFormat: (v) => `${v.toFixed(0)}%`, label: 'Inflation in percent' })}
+    ${lineChart(INFLATION_SERIES, { yFormat: (v) => `${tickNum(v)}%`, label: 'Inflation in percent' })}
     <p class="fig-note">Figure: Bureau of Labor Statistics, Consumer Price Index for All Urban Consumers, annual percent change.</p>`;
   }
   return `
@@ -148,9 +150,10 @@ export function society() {
   <p class="lede">How long Americans live, what they learn, what they earn — and the gaps the averages hide.</p></section>
   <section>
     <h2>Life expectancy at birth</h2>
-    <p>Life expectancy rose almost every decade of the twentieth century, stalled in the 2010s, fell sharply
-    in 2020–2021, and by 2023 had recovered to 78.5 years.</p>
-    ${lineChart(LIFE_EXPECTANCY_SERIES, { yFormat: (v) => v.toFixed(0), label: 'Life expectancy in years' })}
+    <p>A child born in 1900 could expect to live 47 years. Life expectancy then rose almost every decade
+    of the twentieth century, stalled in the 2010s, fell sharply in 2020–2021, and by 2023 had recovered
+    to 78.5 years. The axis starts at 40 so the changes stay visible.</p>
+    ${lineChart(LIFE_EXPECTANCY_SERIES, { yFormat: tickNum, floor: 40, label: 'Life expectancy in years' })}
     <p class="fig-note">Figure: CDC / National Center for Health Statistics, United States life tables.</p>
   </section>
   <section>
@@ -182,17 +185,18 @@ export function states() {
     <label class="search">Search <input id="state-search" type="search" placeholder="Try “Texas” or “Austin”" autocomplete="off"></label>
     <p class="count" id="state-count"></p>
   </div>
-  <table class="data-table sortable" id="states-table">
+  <div class="table-scroll"><table class="data-table sortable" id="states-table">
     <thead><tr>
       <th data-key="name" class="sortable-th">State</th>
       <th data-key="capital" class="sortable-th">Capital</th>
       <th data-key="population" class="num sortable-th">Population (2020)</th>
+      <th class="num">Share of U.S.</th>
       <th data-key="income" class="num sortable-th">Median household income (2023)</th>
     </tr></thead>
     <tbody></tbody>
-  </table>
+  </table></div>
   <p class="fig-note">Figures: U.S. Census Bureau — 2020 decennial census counts and 2023 American Community Survey
-  median household incomes (rounded). Population share is of the 50 states and DC combined.</p>`;
+  1-year estimates of median household income. Population share is of the 50 states and DC combined.</p>`;
 }
 
 export function stateDetail(code) {
@@ -207,11 +211,23 @@ export function stateDetail(code) {
   const nationalIncome = 77719;
   const vsUs = ((st.income / nationalIncome) * 100 - 100).toFixed(0);
   const top = byPop.slice(0, 5);
+  const inTop = top.some((s) => s.code === code);
+  const chartRows = inTop ? top : [...top, st];
+  const avgPop = total / STATES.length;
+  const popRatio = (st.population / avgPop).toFixed(1);
+  const richest = byIncome[0];
+  const poorest = byIncome[byIncome.length - 1];
+  const incomeRows = [
+    { name: `${st.name} (this ${code === 'DC' ? 'district' : 'state'})`, share: st.income },
+    { name: 'U.S. median', share: nationalIncome },
+    ...(richest.code !== code ? [{ name: `Highest: ${richest.name}`, share: richest.income }] : []),
+    ...(poorest.code !== code ? [{ name: `Lowest: ${poorest.name}`, share: poorest.income }] : []),
+  ];
   return `
   <p class="crumb"><a href="#/states">← All states</a></p>
   <section class="hero"><h1>${esc(st.name)}</h1>
-  <p class="lede">Capital: ${esc(st.capital)}. ${esc(st.name)} is the ${ordinal(popRank)} most populous state,
-  home to ${share}% of the population of the 50 states and DC.</p></section>
+  <p class="lede">Capital: ${esc(st.capital)}. ${esc(st.name)} ranks ${ordinal(popRank)} of the 50 states and DC
+  by population, home to ${share}% of the people the 2020 census counted.</p></section>
   <div class="stat-grid">
     <div class="stat"><p class="stat-value">${commas(st.population)}</p><p class="stat-label">Population, 2020 census</p><p class="stat-src">Rank ${popRank} of 51</p></div>
     <div class="stat"><p class="stat-value">$${commas(st.income)}</p><p class="stat-label">Median household income, 2023</p><p class="stat-src">Rank ${incomeRank} of 51</p></div>
@@ -219,11 +235,19 @@ export function stateDetail(code) {
     <div class="stat"><p class="stat-value">${vsUs >= 0 ? '+' : ''}${vsUs}%</p><p class="stat-label">Income vs U.S. median ($77,719)</p><p class="stat-src">2023, Census Bureau</p></div>
   </div>
   <section>
-    <h2>The five largest states</h2>
-    ${shareBars(top.map((s) => ({ name: s.name, share: (s.population / total) * 100, })),
+    <h2>The five largest states${inTop ? '' : `, and ${esc(st.name)}`}</h2>
+    ${shareBars(chartRows.map((s) => ({ name: s.name, share: (s.population / total) * 100, })),
       { format: (v) => `${v.toFixed(1)}% of U.S.` })}
     <p class="fig-note">Figure: U.S. Census Bureau, 2020 census. California, Texas and Florida together hold
-    more than a quarter of the country's people.</p>
+    more than a quarter of the country's people.${inTop ? '' : ` ${esc(st.name)} is added below them, in last place on this chart, so its size stays in view.`}</p>
+  </section>
+  <section>
+    <h2>How ${esc(st.name)} compares</h2>
+    <p>With ${commas(st.population)} people, ${esc(st.name)} has ${popRatio}× the population of the average
+    state (${commas(Math.round(avgPop))}). Its median household earns ${vsUs >= 0 ? `${vsUs}% more` : `${Math.abs(vsUs)}% less`}
+    than the U.S. median — the bars put that income next to the national figure and the two extremes:</p>
+    ${shareBars(incomeRows, { format: (v) => `$${commas(v)}` })}
+    <p class="fig-note">Figure: U.S. Census Bureau, 2023 American Community Survey 1-year estimates.</p>
   </section>
   <section>
     <h2>Keep exploring</h2>
@@ -244,8 +268,8 @@ export function sources() {
   <p class="lede">Every figure on this site was published by a U.S. federal statistical agency.
   Nothing here is estimated by the site itself.</p></section>
   <section>
-    <table class="data-table"><thead><tr><th>Agency</th><th>What it publishes here</th><th>Find it at</th></tr></thead>
-    <tbody>${SOURCES.map((s) => `<tr><td>${esc(s.agency)}</td><td>${esc(s.covers)}</td><td>${esc(s.home)}</td></tr>`).join('')}</tbody></table>
+    <div class="table-scroll"><table class="data-table"><thead><tr><th>Agency</th><th>What it publishes here</th><th>Find it at</th></tr></thead>
+    <tbody>${SOURCES.map((s) => `<tr><td>${esc(s.agency)}</td><td>${esc(s.covers)}</td><td>${esc(s.home)}</td></tr>`).join('')}</tbody></table></div>
   </section>
   <section>
     <h2>Reading the figures</h2>

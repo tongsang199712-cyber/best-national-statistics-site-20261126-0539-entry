@@ -52,14 +52,18 @@ export function barChart(points, opts = {}) {
 }
 
 // Line chart for [x, y] pairs, with optional zero baseline handling for negative values.
+// opts.floor sets a non-zero axis floor for series whose variation a zero baseline would
+// flatten (life expectancy, say); the headroom above the data is then measured from the floor.
 export function lineChart(points, opts = {}) {
   const width = opts.width ?? 720;
   const height = opts.height ?? 300;
   const padL = 58, padR = 12, padT = 14, padB = 30;
   const iw = width - padL - padR, ih = height - padT - padB;
   const ys = points.map((p) => p[1]);
-  let lo = Math.min(0, ...ys);
-  let hi = niceCeil(Math.max(...ys) * 1.08);
+  let lo = opts.floor ?? Math.min(0, ...ys);
+  let hi = opts.floor != null
+    ? lo + niceCeil((Math.max(...ys) - lo) * 1.08)
+    : niceCeil(Math.max(...ys) * 1.08);
   if (lo < 0) lo = -niceCeil(-lo * 1.2);
   const fmt = opts.yFormat ?? ((v) => String(Math.round(v)));
   const xs = points.map((p) => p[0]);
@@ -73,12 +77,18 @@ export function lineChart(points, opts = {}) {
     s += `<line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" class="${v === 0 ? 'zero' : 'grid'}"/>`;
     s += `<text x="${padL - 6}" y="${y + 4}" class="tick" text-anchor="end">${esc(fmt(v))}</text>`;
   }
+  // X labels: every `step`-th point plus the last one — but if the last label would sit on
+  // top of its neighbour (dense final years), drop the neighbour instead of overprinting.
   const step = Math.max(1, Math.round(points.length / 7));
-  points.forEach(([x], i) => {
-    if (i % step === 0 || i === points.length - 1) {
-      s += `<text x="${X(x).toFixed(1)}" y="${height - 8}" class="tick" text-anchor="middle">${esc(x)}</text>`;
-    }
-  });
+  const labelIdx = points.map((_, i) => i).filter((i) => i % step === 0);
+  const last = points.length - 1;
+  if (labelIdx[labelIdx.length - 1] !== last) {
+    while (labelIdx.length && X(points[last][0]) - X(points[labelIdx[labelIdx.length - 1]][0]) < 36) labelIdx.pop();
+    labelIdx.push(last);
+  }
+  for (const i of labelIdx) {
+    s += `<text x="${X(points[i][0]).toFixed(1)}" y="${height - 8}" class="tick" text-anchor="middle">${esc(points[i][0])}</text>`;
+  }
   const path = points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join(' ');
   s += `<path d="${path}" class="line" fill="none"/>`;
   for (const [x, y] of points) {
